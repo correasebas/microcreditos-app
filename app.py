@@ -618,7 +618,6 @@ def recalcular_resumen_cartera():
     if df_cr.empty or df_ec.empty:
         return pd.DataFrame()
     
-    cap_prestado = df_cr['capital_inicial'].sum()
     cap_pagado = df_ec['capital_pagado'].sum() if 'capital_pagado' in df_ec.columns else 0
     cap_pendiente = df_ec['capital_pendiente'].sum() if 'capital_pendiente' in df_ec.columns else 0
     int_pendiente = df_ec['interes_pendiente'].sum() if 'interes_pendiente' in df_ec.columns else 0
@@ -631,12 +630,12 @@ def recalcular_resumen_cartera():
 
     data_resumen = {
         'Indicador': [
-            'Capital total prestado', 'Capital pagado', 'Capital pendiente',
+            'Capital pagado', 'Capital pendiente',
             'Intereses pendientes', 'Deuda total pendiente', 'Deuda vencida',
             'Créditos activos', 'Créditos en mora', 'Créditos al día'
         ],
         'Resultado': [
-            cap_prestado, cap_pagado, cap_pendiente,
+            cap_pagado, cap_pendiente,
             int_pendiente, deuda_total, deuda_vencida,
             creditos_activos, creditos_mora, creditos_aldia
         ]
@@ -677,7 +676,6 @@ if opcion_menu == "📊 Dashboard General":
     df_res = recalcular_resumen_cartera()
     dict_res = dict(zip(df_res['Indicador'], df_res['Resultado'])) if not df_res.empty else {}
 
-    val_prestado = dict_res.get('Capital total prestado', 0)
     val_pagado = dict_res.get('Capital pagado', 0)
     val_cap_pendiente = dict_res.get('Capital pendiente', 0)
     val_int_pendiente = dict_res.get('Intereses pendientes', 0)
@@ -688,18 +686,18 @@ if opcion_menu == "📊 Dashboard General":
     creditos_aldia = dict_res.get('Créditos al día', 0)
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Capital Total Prestado", f"${val_prestado:,.0f} COP")
-    c2.metric("Capital Pagado", f"${val_pagado:,.0f} COP")
-    c3.metric("Capital Pendiente", f"${val_cap_pendiente:,.0f} COP")
+    c1.metric("Capital Pagado", f"${val_pagado:,.0f} COP")
+    c2.metric("Capital Pendiente", f"${val_cap_pendiente:,.0f} COP")
+    c3.metric("Intereses Pendientes", f"${val_int_pendiente:,.0f} COP")
     c4.metric("Deuda Total Pendiente", f"${val_deuda_total:,.0f} COP")
 
     st.markdown("<br>", unsafe_allow_html=True)
 
     c5, c6, c7, c8 = st.columns(4)
-    c5.metric("Intereses Pendientes", f"${val_int_pendiente:,.0f} COP")
-    c6.metric("Deuda Vencida (Mora)", f"${val_deuda_vencida:,.0f} COP", delta=f"-{creditos_mora} créditos", delta_color="inverse")
-    c7.metric("Créditos Al Día", f"{creditos_aldia}", delta="Puntuales")
-    c8.metric("Total Créditos Activos", f"{creditos_activos}")
+    c5.metric("Deuda Vencida (Mora)", f"${val_deuda_vencida:,.0f} COP", delta=f"-{creditos_mora} créditos", delta_color="inverse")
+    c6.metric("Créditos Al Día", f"{creditos_aldia}", delta="Puntuales")
+    c7.metric("Total Créditos Activos", f"{creditos_activos}")
+    c8.metric("Créditos en Mora", f"{creditos_mora}")
 
     st.markdown("---")
     col_left, col_right = st.columns([1, 1])
