@@ -108,7 +108,7 @@ st.markdown("""
 EXCEL_FILE_DEFAULT = "proyecto microcréditos copia 3.xlsx"
 
 # ---------------------------------------------------------
-# CLASE PDF CON LA PALETA INSTITUCIONAL
+# CLASES PDF CON LA PALETA INSTITUCIONAL
 # ---------------------------------------------------------
 def _pdf_txt(val):
     """Normaliza cadenas para FPDF (Latin-1) evitando errores por caracteres especiales."""
@@ -125,7 +125,7 @@ class CondicionesCreditoPDF(FPDF):
         self.cell(0, 8, _pdf_txt("Entre Amigos Capital"), ln=True, align="C")
         self.set_font("Arial", "", 10)
         self.set_text_color(230, 237, 243)
-        self.cell(0, 5, _pdf_txt("Carta de Condiciones y Cronograma del Crédito"), ln=True, align="C")
+        self.cell(0, 5, _pdf_txt("Plan de Pagos y Condiciones del Crédito"), ln=True, align="C")
         self.ln(10)
 
 def generar_pdf_condiciones_credito(info):
@@ -141,7 +141,7 @@ def generar_pdf_condiciones_credito(info):
 
     pdf.set_text_color(17, 27, 39)
     pdf.set_font("Arial", "B", 11)
-    pdf.cell(0, 6, _pdf_txt("Datos del Cliente y Condiciones Generales"), ln=True)
+    pdf.cell(0, 6, _pdf_txt("Datos del Cliente y Condiciones del Crédito"), ln=True)
     pdf.set_draw_color(30, 45, 61)
     pdf.line(10, pdf.get_y(), 200, pdf.get_y())
     pdf.ln(3)
@@ -154,9 +154,9 @@ def generar_pdf_condiciones_credito(info):
         ("Crédito N°:", info['credito_id']),
         ("Fecha de Desembolso:", info['fecha_desembolso']),
         ("Día Mensual de Pago:", f"Día {info['dia_pago']} de cada mes"),
-        ("Fecha Final Estimada:", info['fecha_final_estimada']),
         ("Modalidad:", info['modalidad_texto']),
         ("Plazo / Cuotas:", f"{info['plazo_meses']} meses ({info['numero_cuotas']} cuotas)"),
+        ("Fecha de Finalización:", info['fecha_final']),
         ("Tasa de Interés Mensual:", f"{info['tasa_mensual_pct']:.2f}% mensual"),
     ]
     for etq, val in datos:
@@ -166,7 +166,7 @@ def generar_pdf_condiciones_credito(info):
 
     pdf.set_text_color(17, 27, 39)
     pdf.set_font("Arial", "B", 11)
-    pdf.cell(0, 6, _pdf_txt("Resumen de Valores y Valor Mensual"), ln=True)
+    pdf.cell(0, 6, _pdf_txt("Resumen de Valores"), ln=True)
     pdf.line(10, pdf.get_y(), 200, pdf.get_y())
     pdf.ln(3)
 
@@ -175,16 +175,16 @@ def generar_pdf_condiciones_credito(info):
     pdf.cell(120, 6, _pdf_txt("Valor del Crédito (Capital Inicial):"), 0)
     pdf.cell(0, 6, _pdf_txt(f"${info['capital_inicial']:,.0f} COP"), ln=True, align="R")
 
-    pdf.cell(120, 6, _pdf_txt("Valor Mensual Estimado:"), 0)
+    pdf.cell(120, 6, _pdf_txt("Valor Mensual:"), 0)
     pdf.cell(0, 6, _pdf_txt(f"${info['valor_mensual']:,.0f} COP"), ln=True, align="R")
 
-    pdf.cell(120, 6, _pdf_txt("Intereses Totales Estimados:"), 0)
+    pdf.cell(120, 6, _pdf_txt("Intereses Totales del Plazo:"), 0)
     pdf.cell(0, 6, _pdf_txt(f"${info['interes_total']:,.0f} COP"), ln=True, align="R")
 
     pdf.set_font("Arial", "B", 10)
     pdf.set_fill_color(17, 27, 39)
     pdf.set_text_color(255, 255, 255)
-    pdf.cell(120, 7, _pdf_txt("TOTAL ESTIMADO A PAGAR:"), fill=True)
+    pdf.cell(120, 7, _pdf_txt("TOTAL A PAGAR (CAPITAL + INTERESES):"), fill=True)
     pdf.set_text_color(0, 210, 106)
     pdf.cell(0, 7, _pdf_txt(f"${info['total_pagar']:,.0f} COP"), ln=True, align="R", fill=True)
     pdf.ln(5)
@@ -205,27 +205,29 @@ def generar_pdf_condiciones_credito(info):
         pdf.ln(3)
         pdf.set_text_color(17, 27, 39)
         pdf.set_font("Arial", "B", 11)
-        pdf.cell(0, 6, _pdf_txt("Fechas de Pago Programadas"), ln=True)
+        pdf.cell(0, 6, _pdf_txt("Plan de Pagos"), ln=True)
         pdf.line(10, pdf.get_y(), 200, pdf.get_y())
         pdf.ln(2)
 
         pdf.set_font("Arial", "B", 9)
         pdf.set_fill_color(230, 235, 240)
         pdf.set_text_color(17, 27, 39)
-        pdf.cell(20, 6, _pdf_txt("Cuota"), 1, 0, "C", True)
-        pdf.cell(38, 6, _pdf_txt("Fecha Pago"), 1, 0, "C", True)
-        pdf.cell(44, 6, _pdf_txt("Capital"), 1, 0, "R", True)
-        pdf.cell(40, 6, _pdf_txt("Interés"), 1, 0, "R", True)
-        pdf.cell(48, 6, _pdf_txt("Total Cuota"), 1, 1, "R", True)
+        pdf.cell(18, 6, _pdf_txt("Cuota"), 1, 0, "C", True)
+        pdf.cell(34, 6, _pdf_txt("Fecha Pago"), 1, 0, "C", True)
+        pdf.cell(34, 6, _pdf_txt("Capital"), 1, 0, "R", True)
+        pdf.cell(32, 6, _pdf_txt("Interés"), 1, 0, "R", True)
+        pdf.cell(36, 6, _pdf_txt("Valor Mensual"), 1, 0, "R", True)
+        pdf.cell(36, 6, _pdf_txt("Saldo Capital"), 1, 1, "R", True)
 
         pdf.set_font("Arial", "", 8.5)
         pdf.set_text_color(30, 30, 30)
         for fila in info['fechas_pago']:
-            pdf.cell(20, 5.5, _pdf_txt(str(fila['cuota'])), 1, 0, "C")
-            pdf.cell(38, 5.5, _pdf_txt(str(fila['fecha'])), 1, 0, "C")
-            pdf.cell(44, 5.5, _pdf_txt(f"${fila['capital']:,.0f}"), 1, 0, "R")
-            pdf.cell(40, 5.5, _pdf_txt(f"${fila['interes']:,.0f}"), 1, 0, "R")
-            pdf.cell(48, 5.5, _pdf_txt(f"${fila['total_cuota']:,.0f}"), 1, 1, "R")
+            pdf.cell(18, 5.5, _pdf_txt(str(fila['cuota'])), 1, 0, "C")
+            pdf.cell(34, 5.5, _pdf_txt(str(fila['fecha'])), 1, 0, "C")
+            pdf.cell(34, 5.5, _pdf_txt(f"${fila['capital']:,.0f}"), 1, 0, "R")
+            pdf.cell(32, 5.5, _pdf_txt(f"${fila['interes']:,.0f}"), 1, 0, "R")
+            pdf.cell(36, 5.5, _pdf_txt(f"${fila['total_cuota']:,.0f}"), 1, 0, "R")
+            pdf.cell(36, 5.5, _pdf_txt(f"${fila['saldo']:,.0f}"), 1, 1, "R")
 
     pdf.ln(8)
     pdf.set_font("Arial", "I", 8)
@@ -942,17 +944,18 @@ elif opcion_menu == "➕ Nuevos Registros":
                     fecha_fin_est = pd.to_datetime(fecha_desembolso) + relativedelta(months=plazo_val)
                     dia_pago_val = pd.to_datetime(fecha_desembolso).day
                     tasa_pct_val = tasa_interes_mensual * 100.0
+                    fecha_primera_cuota = (pd.to_datetime(fecha_desembolso) + relativedelta(months=1)).strftime('%Y-%m-%d')
+                    fecha_fin_str = fecha_fin_est.strftime('%Y-%m-%d')
 
                     if modalidad_cred == "INTERES_MENSUAL":
-                        valor_mensual_est = capital_inicial * tasa_interes_mensual
-                        interes_total_est = valor_mensual_est * plazo_val
-                        total_pagar_est = capital_inicial + interes_total_est
-                        modalidad_txt = "Interés mensual (intereses periódicos y abono a capital)"
+                        valor_mensual_val = capital_inicial * tasa_interes_mensual
+                        interes_total_val = valor_mensual_val * plazo_val
+                        total_pagar_val = capital_inicial + interes_total_val
+                        modalidad_txt = "Interés mensual (intereses mensuales y capital al finalizar el plazo)"
                         condiciones_exp = [
                             f"Tasa de interés: {tasa_pct_val:.2f}% mensual aplicada sobre el saldo de capital pendiente.",
-                            f"Valor mensual estimado: ${valor_mensual_est:,.0f} COP correspondientes a los intereses del mes (se ajusta si realizas abonos a capital).",
-                            f"Fecha de pago: cada mes en el día {dia_pago_val} (primera fecha: {(pd.to_datetime(fecha_desembolso) + relativedelta(months=1)).strftime('%Y-%m-%d')}; fecha final estimada: {fecha_fin_est.strftime('%Y-%m-%d')}).",
-                            f"Capital del crédito: ${capital_inicial:,.0f} COP. Puedes realizar abonos a capital y el interés mensual siguiente se calculará sobre el nuevo saldo.",
+                            f"Valor mensual: ${valor_mensual_val:,.0f} COP correspondientes a los intereses de cada mes (si realizas abonos a capital, el interés del mes siguiente baja proporcionalmente).",
+                            f"Plazo y fecha de finalización: {plazo_val} meses. Pagos cada día {dia_pago_val} del mes (inicia el {fecha_primera_cuota}) y terminas de pagar el {fecha_fin_str} con el capital de ${capital_inicial:,.0f} COP más el último interés.",
                             "Cumplimiento y mora: los pagos realizados en o antes de la fecha programada mantienen el crédito al día; los atrasos posteriores a la fecha límite generan mora según las políticas del fondo."
                         ]
                         fechas_prog_pdf = [
@@ -960,22 +963,23 @@ elif opcion_menu == "➕ Nuevos Registros":
                                 'cuota': k,
                                 'fecha': (pd.to_datetime(fecha_desembolso) + relativedelta(months=k)).strftime('%Y-%m-%d'),
                                 'capital': capital_inicial if k == plazo_val else 0,
-                                'interes': valor_mensual_est,
-                                'total_cuota': (capital_inicial + valor_mensual_est) if k == plazo_val else valor_mensual_est,
+                                'interes': valor_mensual_val,
+                                'total_cuota': (capital_inicial + valor_mensual_val) if k == plazo_val else valor_mensual_val,
+                                'saldo': 0 if k == plazo_val else capital_inicial,
                             }
                             for k in range(1, plazo_val + 1)
                         ]
                     else:
                         cf_pdf = calcular_cuota_fija(capital_inicial, tasa_interes_mensual, plazo_val)
-                        valor_mensual_est = cf_pdf['cuota']
-                        interes_total_est = cf_pdf['interes_total']
-                        total_pagar_est = cf_pdf['total_pagar']
+                        valor_mensual_val = cf_pdf['cuota']
+                        interes_total_val = cf_pdf['interes_total']
+                        total_pagar_val = cf_pdf['total_pagar']
                         modalidad_txt = "Cuotas fijas (Capital + Interés)"
                         condiciones_exp = [
                             f"Tasa de interés: {tasa_pct_val:.2f}% mensual.",
-                            f"Valor mensual de la cuota: ${valor_mensual_est:,.0f} COP aprox. (Capital por cuota: ${cf_pdf['capital_cuota']:,.0f} COP + Interés promedio por cuota: ${cf_pdf['interes_cuota']:,.0f} COP).",
-                            f"Plazo y fechas de pago: {plazo_val} cuotas mensuales cada día {dia_pago_val} (primera cuota: {(pd.to_datetime(fecha_desembolso) + relativedelta(months=1)).strftime('%Y-%m-%d')}; última cuota: {fecha_fin_est.strftime('%Y-%m-%d')}).",
-                            f"Valor del crédito: ${capital_inicial:,.0f} COP | Intereses totales estimados: ${interes_total_est:,.0f} COP | Total estimado a pagar: ${total_pagar_est:,.0f} COP.",
+                            f"Valor mensual de la cuota: ${valor_mensual_val:,.0f} COP (Capital por cuota: ${cf_pdf['capital_cuota']:,.0f} COP + Interés por cuota: ${cf_pdf['interes_cuota']:,.0f} COP).",
+                            f"Número de cuotas y fecha de finalización: {plazo_val} cuotas mensuales cada día {dia_pago_val}. Inicias el {fecha_primera_cuota} y terminas de pagar el {fecha_fin_str} (cuota {plazo_val} de {plazo_val}).",
+                            f"Valor del crédito: ${capital_inicial:,.0f} COP | Intereses totales: ${interes_total_val:,.0f} COP | Total a pagar: ${total_pagar_val:,.0f} COP.",
                             "Cumplimiento y mora: se recomienda pagar en o antes de cada fecha programada para evitar retrasos y reportes en mora."
                         ]
                         fechas_prog_pdf = [
@@ -985,6 +989,7 @@ elif opcion_menu == "➕ Nuevos Registros":
                                 'capital': cf_pdf['capital_cuota'],
                                 'interes': cf_pdf['interes_cuota'],
                                 'total_cuota': cf_pdf['cuota'],
+                                'saldo': max(0, capital_inicial - cf_pdf['capital_cuota'] * k),
                             }
                             for k, _, _ in cf_pdf['cronograma']
                         ]
@@ -996,15 +1001,15 @@ elif opcion_menu == "➕ Nuevos Registros":
                         'telefono': info_c_sel.get('telefono', ''),
                         'fecha_desembolso': pd.to_datetime(fecha_desembolso).strftime('%Y-%m-%d'),
                         'dia_pago': dia_pago_val,
-                        'fecha_final_estimada': fecha_fin_est.strftime('%Y-%m-%d'),
+                        'fecha_final': fecha_fin_str,
                         'modalidad_texto': modalidad_txt,
                         'plazo_meses': plazo_val,
                         'numero_cuotas': plazo_val,
                         'tasa_mensual_pct': tasa_pct_val,
                         'capital_inicial': capital_inicial,
-                        'valor_mensual': valor_mensual_est,
-                        'interes_total': interes_total_est,
-                        'total_pagar': total_pagar_est,
+                        'valor_mensual': valor_mensual_val,
+                        'interes_total': interes_total_val,
+                        'total_pagar': total_pagar_val,
                         'condiciones_explicadas': condiciones_exp,
                         'fechas_pago': fechas_prog_pdf,
                     }
@@ -1014,8 +1019,8 @@ elif opcion_menu == "➕ Nuevos Registros":
                     msg_wa_cred = (
                         f"Hola {cli_sel_cred} 😊 Te comparto las condiciones de tu crédito {proximo_cred_id} "
                         f"por ${capital_inicial:,.0f} COP, tasa del {tasa_pct_val:.2f}% mensual, "
-                        f"valor mensual estimado de ${valor_mensual_est:,.0f} COP y pagos cada día {dia_pago_val} "
-                        f"(hasta {fecha_fin_est.strftime('%Y-%m-%d')}). 🙌"
+                        f"valor mensual de ${valor_mensual_val:,.0f} COP, {plazo_val} cuotas cada día {dia_pago_val} "
+                        f"y fecha de finalización el {fecha_fin_str}. 🙌"
                     )
                     num_tel_cred = "".join(filter(str.isdigit, str(info_c_sel.get('telefono', ''))))
                     if len(num_tel_cred) == 10 and not num_tel_cred.startswith("57"):
@@ -1033,12 +1038,12 @@ elif opcion_menu == "➕ Nuevos Registros":
     if st.session_state.get('ultimo_pdf_credito'):
         ult_pdf = st.session_state['ultimo_pdf_credito']
         st.markdown("---")
-        st.subheader(f"📄 PDF de Condiciones del Crédito ({ult_pdf['credito_id']} - {ult_pdf['cliente_nombre']})")
-        st.caption("Descarga el PDF con todas las condiciones explicadas, fechas de pago, valor del crédito, valor mensual y tasa de interés para enviárselo al cliente.")
+        st.subheader(f"📄 PDF de Condiciones y Plan de Pagos ({ult_pdf['credito_id']} - {ult_pdf['cliente_nombre']})")
+        st.caption("Descarga el PDF con el valor mensual, cantidad de cuotas o plazo, fecha de finalización, tasa de interés, condiciones explicadas y plan de pagos.")
         col_p1, col_p2 = st.columns(2)
         with col_p1:
             st.download_button(
-                label="📥 Descargar PDF de Condiciones del Crédito",
+                label="📥 Descargar PDF de Condiciones y Plan de Pagos",
                 data=ult_pdf['bytes'],
                 file_name=ult_pdf['filename'],
                 mime="application/pdf",
