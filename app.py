@@ -3,8 +3,6 @@ import pandas as pd
 import plotly.express as px
 from datetime import datetime
 import io
-import hashlib
-from pathlib import Path
 import urllib.parse
 from fpdf import FPDF
 import os
@@ -107,7 +105,7 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-# No se exige un nombre fijo para la base de datos Excel.
+EXCEL_FILE_DEFAULT = "proyecto_microcreditos_actualizado 41.xlsx"
 
 # ---------------------------------------------------------
 # CLASE PDF CON LA PALETA INSTITUCIONAL
@@ -226,81 +224,51 @@ with st.sidebar.expander("📌 Nuestra Misión", expanded=False):
 st.sidebar.markdown("---")
 st.sidebar.subheader("📂 Base de Datos Excel")
 uploaded_file = st.sidebar.file_uploader(
-    "Selecciona cualquier archivo Excel de Entre Amigos Capital:",
-    type=["xlsx", "xlsm"],
-    help="El nombre del archivo no importa. Debe contener las hojas de la aplicación."
+    "Carga tu archivo de Excel actualizado:", 
+    type=["xlsx"],
+    help="Si no subes un archivo, se cargará el archivo base por defecto."
 )
 
 @st.cache_data(show_spinner=False)
-def load_data_from_bytes(contenido):
-    """Lee Excel por contenido, nunca por nombre. No altera el archivo original."""
-    xls = pd.ExcelFile(io.BytesIO(contenido), engine='openpyxl')
-    obligatorias = ['Clientes', 'Creditos', 'Pagos', 'Estado_Cartera']
-    faltantes = [hoja for hoja in obligatorias if hoja not in xls.sheet_names]
-    if faltantes:
-        raise ValueError('Faltan hojas necesarias: ' + ', '.join(faltantes))
-    tablas = {}
-    for hoja in obligatorias + ['Resumen_Cartera', 'Calendario_Intereses']:
-        tablas[hoja] = pd.read_excel(xls, sheet_name=hoja) if hoja in xls.sheet_names else pd.DataFrame()
-    requeridas = {
-        'Clientes': ['cliente_id', 'nombre'],
-        'Creditos': ['credito_id', 'cliente_id', 'capital_inicial', 'saldo_capital', 'fecha_desembolso', 'modalidad'],
-        'Pagos': ['pago_id', 'credito_id', 'cliente_id', 'fecha_pago', 'valor_pago', 'pago_capital', 'pago_interes', 'interes_adicional', 'concepto'],
-        'Estado_Cartera': ['credito_id', 'cliente_id', 'capital_pagado', 'capital_pendiente', 'interes_pendiente', 'deuda_total_pendiente', 'deuda_vencida', 'estado']
-    }
-    for hoja, columnas in requeridas.items():
-        ausentes = [col for col in columnas if col not in tablas[hoja].columns]
-        if ausentes:
-            raise ValueError(f'La hoja {hoja} no contiene estas columnas: {", ".join(ausentes)}')
-    return tuple(tablas[hoja] for hoja in ['Clientes','Creditos','Pagos','Estado_Cartera','Resumen_Cartera','Calendario_Intereses'])
-
-# Se permite cargar archivos con cualquier nombre; si no se sube uno,
-# se busca un libro disponible en la carpeta de la aplicación.
-contenido = None
-nombre_archivo = None
-if uploaded_file is not None:
-    contenido = uploaded_file.getvalue()
-    nombre_archivo = uploaded_file.name
-else:
-    candidatos = sorted([p for p in Path('.').glob('*.xlsx') if not p.name.startswith('~$')],
-                        key=lambda p: p.stat().st_mtime, reverse=True)
-    if candidatos:
-        seleccionado = st.sidebar.selectbox('Excel disponible en la carpeta:', candidatos,
-                                           format_func=lambda p: p.name)
-        contenido = seleccionado.read_bytes()
-        nombre_archivo = seleccionado.name
-
-if contenido is None:
-    st.sidebar.warning('Carga un archivo Excel para comenzar. No se requiere un nombre específico.')
-    st.stop()
-
-huella = hashlib.sha256(contenido).hexdigest()
-if st.session_state.get('current_loaded_file') != huella:
+def load_data_from_file(file_source):
     try:
-        df_c, df_cr, df_p, df_ec, df_res, df_cal = load_data_from_bytes(contenido)
-    except Exception as error:
-        st.sidebar.error(f'No se pudo cargar {nombre_archivo}: {error}')
-        st.sidebar.info('No se han reemplazado los datos que ya estaban cargados.')
-        st.stop()
-    st.session_state['df_clientes'] = df_c
-    st.session_state['df_creditos'] = df_cr
-    st.session_state['df_pagos'] = df_p
-    st.session_state['df_estado_cartera'] = df_ec
-    st.session_state['df_calendario'] = df_cal
-    # Conciliacion previamente autorizada para Oti, sin modificar el Excel fuente.
+        xls = pd.ExcelFile(file_source)
+        df_clientes = pd.read_excel(xls, sheet_name='Clientes')
+        df_creditos = pd.read_excel(xls, sheet_name='Creditos')
+        df_pagos = pd.read_excel(xls, sheet_name='Pagos')
+        df_estado_cartera = pd.read_excel(xls, sheet_name='Estado_Cartera') if 'Estado_Cartera' in xls.sheet_names else pd.DataFrame()
+        df_resumen = pd.read_excel(xls, sheet_name='Resumen_Cartera') if 'Resumen_Cartera' in xls.sheet_names else pd.DataFrame()
+        df_calendario = pd.read_excel(xls, sheet_name='Calendario_Intereses') if 'Calendario_Intereses' in xls.sheet_names else pd.DataFrame()
+
+        return df_clientes, df_creditos, df_pagos, df_estado_cartera, df_resumen, df_calendario
+    except Exception as e:
+        st.error(f"Error al cargar el archivo de Excel: {e}")
+        return None, None, None, None, None, None
+
+file_to_load = uploaded_file if uploaded_file is not None else EXCEL_FILE_DEFAULT
+
+if 'current_loaded_file' not in st.session_state or st.session_state['current_loaded_file'] != file_to_load:
+    df_c, df_cr, df_p, df_ec, df_res, df_cal = load_data_from_file(file_to_load)
+    
+    st.session_state['df_clientes'] = df_c if df_c is not None else pd.DataFrame()
+    st.session_state['df_creditos'] = df_cr if df_cr is not None else pd.DataFrame()
+    st.session_state['df_pagos'] = df_p if df_p is not None else pd.DataFrame()
+    st.session_state['df_estado_cartera'] = df_ec if df_ec is not None else pd.DataFrame()
+    st.session_state['df_calendario'] = df_cal if df_cal is not None else pd.DataFrame()
+    # Conciliacion autorizada: Oti pago 1.000.000 de capital y 30.000 de interes.
+    # Se conserva el valor total, fecha y comprobante del movimiento.
     pagos = st.session_state['df_pagos']
     mask = (pagos['credito_id'].astype(str) == 'CR022') & (pagos['pago_id'].astype(str) == 'PAG108')
     if mask.any() and float(pagos.loc[mask, 'valor_pago'].iloc[0]) == 1030000:
         pagos.loc[mask, 'pago_capital'] = 1000000
         pagos.loc[mask, 'pago_interes'] = 30000
         pagos.loc[mask, 'concepto'] = 'Intereses y capital'
+        st.session_state['df_pagos'] = pagos
         ec = st.session_state['df_estado_cartera']
         ec.loc[ec['credito_id'] == 'CR022', 'capital_pagado'] = 1000000
         ec.loc[ec['credito_id'] == 'CR022', 'capital_pendiente'] = 0
-    st.session_state['current_loaded_file'] = huella
-    st.session_state['current_loaded_name'] = nombre_archivo
-st.sidebar.success('Archivo cargado: ' + st.session_state.get('current_loaded_name', nombre_archivo))
-st.sidebar.caption('Antes de cambiar de archivo, descarga el Excel actualizado si registraste operaciones nuevas.')
+        st.session_state['df_estado_cartera'] = ec
+    st.session_state['current_loaded_file'] = file_to_load
 
 for key, default_val in [
     ('df_clientes', pd.DataFrame()),
