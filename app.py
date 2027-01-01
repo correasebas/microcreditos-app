@@ -506,7 +506,7 @@ df_calendario = st.session_state['df_calendario']
 st.sidebar.markdown("---")
 opcion_menu = st.sidebar.radio(
     "Selecciona una sección:",
-    ["📊 Dashboard General", "👤 Ficha por Cliente", "➕ Nuevos Registros", "📝 Registrar Pago", "⚖️ Gestión de Cobro", "🧮 Simulador de Créditos", "🤖 Asistente IA (Groq)", "ℹ️ Sobre Nosotros & Políticas"]
+    ["📊 Dashboard General", "📑 Informe General de Movimientos", "👤 Ficha por Cliente", "➕ Nuevos Registros", "📝 Registrar Pago", "⚖️ Gestión de Cobro", "🧮 Simulador de Créditos", "🤖 Asistente IA (Groq)", "ℹ️ Sobre Nosotros & Políticas"]
 )
 
 # ---------------------------------------------------------
@@ -599,6 +599,142 @@ if opcion_menu == "📊 Dashboard General":
         detalle = activos.merge(clientes, on='cliente_id', how='left')
         columnas = ['nombre', 'capital_pendiente', 'interes_pendiente', 'deuda_total_pendiente', 'deuda_vencida', 'estado', 'dias_mora']
         st.dataframe(detalle[columnas].rename(columns={'nombre':'Cliente', 'capital_pendiente':'Capital adeudado', 'interes_pendiente':'Intereses pendientes', 'deuda_total_pendiente':'Deuda total', 'deuda_vencida':'Deuda vencida', 'estado':'Estado', 'dias_mora':'Dias en mora'}), use_container_width=True, hide_index=True)
+
+# =========================================================
+# INFORME DE MOVIMIENTOS: consulta sin alterar los datos
+# =========================================================
+elif opcion_menu == "📑 Informe General de Movimientos":
+    st.title("📑 Informe General de Movimientos")
+    st.caption("Desembolsos y pagos registrados. Fechas inclusivas; el total de cada operación se muestra además de su distribución.")
+
+    cli = st.session_state['df_clientes'][['cliente_id', 'nombre']].drop_duplicates('cliente_id')
+    cr = st.session_state['df_creditos'].copy()
+    pa = st.session_state['df_pagos'].copy()
+    cr['fecha_desembolso'] = pd.to_datetime(cr['fecha_desembolso'], errors='coerce')
+    pa['fecha_pago'] = pd.to_datetime(pa['fecha_pago'], errors='coerce')
+    fechas = pd.concat([cr['fecha_desembolso'], pa['fecha_pago']]).dropna()
+    hoy = hoy_colombia().date()
+    primera_fecha = fechas.min().date() if not fechas.empty else hoy
+    ultima_fecha = max(hoy, fechas.max().date()) if not fechas.empty else hoy
+
+    f1, f2 = st.columns(2)
+    inicio = f1.date_input("Desde", value=primera_fecha, key='informe_desde')
+    fin = f2.date_input("Hasta (incluido)", value=ultima_fecha, key='informe_hasta')
+    if inicio > fin:
+        st.error("La fecha inicial no puede ser posterior a la final.")
+    else:
+        # Una fila por operación, con total y distribución. No inferir caja no registrada.
+        desemb = cr[['credito_id', 'cliente_id', 'fecha_desembolso', 'capital_inicial']].copy()
+        desemb = desemb.rename(columns={'fecha_desembolso': 'Fecha', 'capital_inicial': 'Desembolso'})
+        desemb['Movimiento'] = 'Desembolso de crédito'
+        desemb['Capital recibido'] = 0.0
+        desemb['Intereses recibidos'] = 0.0
+        desemb['Intereses adicionales'] = 0.0
+        desemb['Total recibido'] = 0.0
+        desemb['Total movimiento'] = pd.to_numeric(desemb['Desembolso'], errors='coerce').fillna(0)
+        desemb['Referencia'] = desemb['credito_id'].astype(str)
+
+        pagos = pa[['pago_id', 'credito_id', 'cliente_id', 'fecha_pago', 'valor_pago', 'pago_capital', 'pago_interes', 'interes_adicional', 'concepto']].copy()
+        pagos = pagos.rename(columns={'fecha_pago':'Fecha', 'valor_pago':'Total recibido', 'pago_capital':'Capital recibido', 'pago_interes':'Intereses recibidos', 'interes_adicional':'Intereses adicionales'})
+        pagos['Movimiento'] = pagos['concepto'].fillna('Pago recibido').astype(str)
+        pagos['Desembolso'] = 0.0
+        pagos['Total movimiento'] = pd.to_numeric(pagos['Total recibido'], errors='coerce').fillna(0)
+        pagos['Referencia'] = pagos['pago_id'].astype(str)
+
+        campos = ['Fecha', 'cliente_id', 'Movimiento', 'Referencia', 'Desembolso', 'Capital recibido', 'Intereses recibidos', 'Intereses adicionales', 'Total recibido', 'Total movimiento']
+        movimientos = pd.concat([desemb[campos], pagos[campos]], ignore_index=True)
+        movimientos = movimientos.merge(cli, on='cliente_id', how='left')
+        movimientos['Cliente'] = movimientos['nombre'].fillna('Cliente sin nombre')
+        movimientos = movimientos[(movimientos['Fecha'].dt.date >= inicio) & (movimientos['Fecha'].dt.date <= fin)].copy()
+        movimientos = movimientos.sort_values(['Fecha', 'Referencia'], kind='stable')
+        numericas = ['Desembolso', 'Capital recibido', 'Intereses recibidos', 'Intereses adicionales', 'Total recibido', 'Total movimiento']
+        for col in numericas:
+            movimientos[col] = pd.to_numeric(movimientos[col], errors='coerce').fillna(0)
+        total_desemb = movimientos['Desembolso'].sum()
+        total_rec = movimientos['Total recibido'].sum()
+        total_cap = movimientos['Capital recibido'].sum()
+        total_int = movimientos['Intereses recibidos'].sum()
+        total_ad = movimientos['Intereses adicionales'].sum()
+        flujo = total_rec - total_desemb
+        pagos_periodo = int((movimientos['Desembolso'] == 0).sum())
+        st.markdown(f"**Período:** {inicio:%d/%m/%Y} al {fin:%d/%m/%Y} | **Operaciones:** {len(movimientos)}")
+        m1,m2,m3,m4 = st.columns(4)
+        m1.metric('Total recibido', f'${total_rec:,.0f}')
+        m2.metric('Total desembolsado', f'${total_desemb:,.0f}')
+        m3.metric('Capital recuperado', f'${total_cap:,.0f}')
+        m4.metric('Flujo neto', f'${flujo:,.0f}')
+        m5,m6,m7 = st.columns(3)
+        m5.metric('Intereses cobrados', f'${total_int + total_ad:,.0f}')
+        m6.metric('Pagos recibidos', pagos_periodo)
+        m7.metric('Clientes con movimientos', movimientos['cliente_id'].nunique())
+
+        columnas = ['Fecha', 'Cliente', 'Movimiento', 'Referencia'] + numericas
+        tabla = movimientos[columnas].copy()
+        tabla['Fecha'] = tabla['Fecha'].dt.strftime('%d/%m/%Y')
+        totales = {c: '' for c in columnas}
+        totales['Cliente'] = 'TOTAL DEL PERÍODO'
+        for col in numericas:
+            totales[col] = tabla[col].sum()
+        tabla_total = pd.concat([tabla, pd.DataFrame([totales])], ignore_index=True)
+        st.subheader('Detalle completo y totales')
+        st.dataframe(tabla_total, use_container_width=True, hide_index=True,
+                     column_config={col: st.column_config.NumberColumn(col, format='$ %,.0f') for col in numericas})
+        st.caption('Total movimiento es el importe íntegro de cada operación: en desembolsos representa salida y en pagos representa entrada. No debe sumarse junto con sus componentes.')
+        if abs(total_rec - total_cap - total_int - total_ad) > 1:
+            st.warning('Atención: el total recibido no coincide con capital + intereses + intereses adicionales. Revise los pagos del período.')
+
+        # Excel de informe, independiente del libro completo de operación.
+        resumen = pd.DataFrame({'Indicador': ['Desde','Hasta','Operaciones','Pagos recibidos','Clientes con movimientos','Total desembolsado','Capital recuperado','Intereses cobrados','Intereses adicionales','Total recibido','Flujo neto'],
+                                'Valor': [str(inicio),str(fin),len(movimientos),pagos_periodo,movimientos['cliente_id'].nunique(),total_desemb,total_cap,total_int,total_ad,total_rec,flujo]})
+        cartera_actual = st.session_state['df_estado_cartera'].merge(cli, on='cliente_id', how='left')
+        buffer = io.BytesIO()
+        with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
+            resumen.to_excel(writer, sheet_name='Resumen', index=False)
+            tabla_total.to_excel(writer, sheet_name='Movimientos', index=False)
+            tabla[tabla['Movimiento'] == 'Desembolso de crédito'].to_excel(writer, sheet_name='Desembolsos', index=False)
+            tabla[tabla['Movimiento'] != 'Desembolso de crédito'].to_excel(writer, sheet_name='Pagos', index=False)
+            cartera_actual.to_excel(writer, sheet_name='Cartera_actual', index=False)
+        st.download_button('📗 Descargar informe Excel', data=buffer.getvalue(), file_name=f'informe_movimientos_{inicio}_{fin}.xlsx', mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+        # PDF con resumen y todas las operaciones, incluidas las del ultimo dia.
+        class InformePDF(FPDF):
+            def header(self):
+                self.set_font('Arial','B',12)
+                self.cell(0,8,'Entre Amigos Capital - Informe de movimientos',ln=True)
+                self.ln(2)
+        def pdf_safe(texto):
+            return str(texto).encode('latin-1', errors='replace').decode('latin-1')
+        pdf = InformePDF(orientation='L', unit='mm', format='A4')
+        pdf.set_auto_page_break(auto=True, margin=12)
+        pdf.add_page()
+        pdf.set_font('Arial','',9)
+        pdf.cell(0,6,f'Periodo: {inicio:%d/%m/%Y} a {fin:%d/%m/%Y} | Generado: {hoy:%d/%m/%Y}',ln=True)
+        pdf.cell(0,6,pdf_safe(f'Recibido: ${total_rec:,.0f} | Desembolsado: ${total_desemb:,.0f} | Flujo neto: ${flujo:,.0f}'),ln=True)
+        pdf.cell(0,6,pdf_safe(f'Capital recuperado: ${total_cap:,.0f} | Intereses: ${total_int:,.0f} | Adicionales: ${total_ad:,.0f}'),ln=True)
+        pdf.ln(3)
+        pdf.set_font('Arial','B',8)
+        for texto, ancho in [('Fecha',23),('Cliente',51),('Movimiento',53),('Desembolso',34),('Capital',34),('Intereses',34),('Adicional',27),('TOTAL',27)]:
+            pdf.cell(ancho,7,texto,border=1)
+        pdf.ln()
+        pdf.set_font('Arial','',7)
+        for _,r in tabla.iterrows():
+            if pdf.get_y() > 185:
+                pdf.add_page()
+            vals = [(str(r['Fecha']),23),(str(r['Cliente'])[:30],51),(str(r['Movimiento'])[:32],53)]
+            vals += [(f"{r[c]:,.0f}",w) for c,w in [('Desembolso',34),('Capital recibido',34),('Intereses recibidos',34),('Intereses adicionales',27),('Total recibido',27)]]
+            for texto,ancho in vals:
+                pdf.cell(ancho,6,pdf_safe(texto),border=1)
+            pdf.ln()
+        pdf.set_font('Arial','B',8)
+        pdf.cell(127,7,'TOTAL DEL PERIODO',border=1)
+        for col,w in [('Desembolso',34),('Capital recibido',34),('Intereses recibidos',34),('Intereses adicionales',27),('Total recibido',27)]:
+            pdf.cell(w,7,f"{tabla[col].sum():,.0f}",border=1)
+        pdf.ln()
+        pdf_bytes = pdf.output(dest='S')
+        if isinstance(pdf_bytes, str):
+            pdf_bytes = pdf_bytes.encode('latin-1')
+        st.download_button('📄 Descargar informe PDF', data=bytes(pdf_bytes), file_name=f'informe_movimientos_{inicio}_{fin}.pdf', mime='application/pdf')
+        st.info('La cartera incluida en el Excel es la cartera actual, no una reconstrucción histórica al cierre del período.')
 
 # =========================================================
 # 2. FICHA POR CLIENTE
