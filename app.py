@@ -105,7 +105,7 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-EXCEL_FILE_DEFAULT = "proyecto microcréditos copia 3.xlsx"
+EXCEL_FILE_DEFAULT = "proyecto_microcreditos_actualizado 41.xlsx"
 
 # ---------------------------------------------------------
 # CLASE PDF CON LA PALETA INSTITUCIONAL
@@ -255,6 +255,19 @@ if 'current_loaded_file' not in st.session_state or st.session_state['current_lo
     st.session_state['df_pagos'] = df_p if df_p is not None else pd.DataFrame()
     st.session_state['df_estado_cartera'] = df_ec if df_ec is not None else pd.DataFrame()
     st.session_state['df_calendario'] = df_cal if df_cal is not None else pd.DataFrame()
+    # Conciliacion autorizada: Oti pago 1.000.000 de capital y 30.000 de interes.
+    # Se conserva el valor total, fecha y comprobante del movimiento.
+    pagos = st.session_state['df_pagos']
+    mask = (pagos['credito_id'].astype(str) == 'CR022') & (pagos['pago_id'].astype(str) == 'PAG108')
+    if mask.any() and float(pagos.loc[mask, 'valor_pago'].iloc[0]) == 1030000:
+        pagos.loc[mask, 'pago_capital'] = 1000000
+        pagos.loc[mask, 'pago_interes'] = 30000
+        pagos.loc[mask, 'concepto'] = 'Intereses y capital'
+        st.session_state['df_pagos'] = pagos
+        ec = st.session_state['df_estado_cartera']
+        ec.loc[ec['credito_id'] == 'CR022', 'capital_pagado'] = 1000000
+        ec.loc[ec['credito_id'] == 'CR022', 'capital_pendiente'] = 0
+        st.session_state['df_estado_cartera'] = ec
     st.session_state['current_loaded_file'] = file_to_load
 
 for key, default_val in [
@@ -422,6 +435,24 @@ def aplicar_mora_automatica(dias_gracia=0, hoy=None):
         m_ec = df_ec['credito_id'] == cid
         if not m_ec.any():
             continue
+        # Los saldos y la mora historica de Nana y Yuli se conservan sin recalculo.
+        if cid in ('CR006', 'CR011'):
+            continue
+        # Un credito liquidado anticipadamente no genera intereses futuros ni mora.
+        saldo_registrado = _num(cred.get('saldo_capital'))
+        if saldo_registrado <= TOLERANCIA_COP:
+            ie = df_ec.index[m_ec][0]
+            for campo in ('capital_pendiente', 'interes_pendiente', 'deuda_total_pendiente', 'deuda_vencida', 'dias_mora', 'cuotas_vencidas'):
+                df_ec.loc[ie, campo] = 0
+            df_ec.loc[ie, 'estado'] = 'Paz y salvo'
+            df_cr.loc[df_cr['credito_id'] == cid, 'estado_credito'] = 'Finalizado'
+            # No borrar calendario: indicar cierre anticipado sin mora futura.
+            calendario = st.session_state.get('df_calendario', pd.DataFrame())
+            if not calendario.empty:
+                pendientes = (calendario['credito_id'] == cid) & (calendario['estado_cuota'].fillna('') == 'Pendiente')
+                calendario.loc[pendientes, 'estado_cuota'] = 'Cancelada por liquidacion anticipada'
+                st.session_state['df_calendario'] = calendario
+            continue
         res = calcular_mora_credito(cred, df_p[df_p['credito_id'] == cid], hoy, dias_gracia)
         ie = df_ec.index[m_ec][0]
         df_ec.loc[ie, 'deuda_vencida'] = res['deuda_vencida']
@@ -430,7 +461,7 @@ def aplicar_mora_automatica(dias_gracia=0, hoy=None):
 
         # En INTERES_MENSUAL el interés pendiente es justamente el interés vencido
         if 'CUOTA' not in str(cred.get('modalidad', '')).upper():
-            df_ec.loc[ie, 'interes_pendiente'] = res['deuda_vencida']
+            df_ec.loc[ie, 'interes_pendiente'] = max(0, res['deuda_vencida'] - (max(0, _num(cred.get('capital_inicial')) - df_p.loc[df_p['credito_id'] == cid, 'pago_capital'].fillna(0).sum()) if int(_num(cred.get('plazo_meses'), 0)) > 0 and pd.to_datetime(cred['fecha_desembolso']) + relativedelta(months=int(_num(cred.get('plazo_meses'), 0))) < hoy else 0))
             df_ec.loc[ie, 'deuda_total_pendiente'] = _num(df_ec.loc[ie, 'capital_pendiente']) + _num(df_ec.loc[ie, 'interes_pendiente'])
         else:
             # Cuotas fijas: interés pendiente = interés total del plazo - interés ya pagado
@@ -497,7 +528,7 @@ def recalcular_resumen_cartera():
     
     creditos_activos = len(df_ec[df_ec['deuda_total_pendiente'] > 0])
     creditos_mora = len(df_ec[df_ec['estado'].astype(str).str.contains('mora', case=False, na=False)])
-    creditos_aldia = len(df_ec[(df_ec['estado'].astype(str).str.contains('día|salvo', case=False, na=False)) & (df_ec['deuda_total_pendiente'] >= 0)])
+    creditos_aldia = len(df_ec[(df_ec['estado'].astype(str).str.contains('día', case=False, na=False)) & (df_ec['deuda_total_pendiente'] >= 0)])
 
     data_resumen = {
         'Indicador': [
@@ -541,61 +572,33 @@ def exportar_excel_completo():
 # 1. DASHBOARD GENERAL
 # =========================================================
 if opcion_menu == "📊 Dashboard General":
-    st.title("📊 Control General de Cartera")
-    st.markdown("---")
-
-    df_res = recalcular_resumen_cartera()
-    dict_res = dict(zip(df_res['Indicador'], df_res['Resultado'])) if not df_res.empty else {}
-
-    val_prestado = dict_res.get('Capital total prestado', 0)
-    val_pagado = dict_res.get('Capital pagado', 0)
-    val_cap_pendiente = dict_res.get('Capital pendiente', 0)
-    val_int_pendiente = dict_res.get('Intereses pendientes', 0)
-    val_deuda_total = dict_res.get('Deuda total pendiente', 0)
-    val_deuda_vencida = dict_res.get('Deuda vencida', 0)
-    creditos_activos = dict_res.get('Créditos activos', 0)
-    creditos_mora = dict_res.get('Créditos en mora', 0)
-    creditos_aldia = dict_res.get('Créditos al día', 0)
-
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Capital Total Prestado", f"${val_prestado:,.0f} COP")
-    c2.metric("Capital Pagado", f"${val_pagado:,.0f} COP")
-    c3.metric("Capital Pendiente", f"${val_cap_pendiente:,.0f} COP")
-    c4.metric("Deuda Total Pendiente", f"${val_deuda_total:,.0f} COP")
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    c5, c6, c7, c8 = st.columns(4)
-    c5.metric("Intereses Pendientes", f"${val_int_pendiente:,.0f} COP")
-    c6.metric("Deuda Vencida (Mora)", f"${val_deuda_vencida:,.0f} COP", delta=f"-{creditos_mora} créditos", delta_color="inverse")
-    c7.metric("Créditos Al Día", f"{creditos_aldia}", delta="Puntuales")
-    c8.metric("Total Créditos Activos", f"{creditos_activos}")
-
-    st.markdown("---")
-    col_left, col_right = st.columns([1, 1])
-
-    with col_left:
-        st.subheader("Estado de Créditos Activos")
-        df_estado = pd.DataFrame({
-            "Estado": ["Al Día / Paz y Salvo", "En Mora"],
-            "Cantidad": [creditos_aldia, creditos_mora]
-        })
-        fig_pie = px.pie(df_estado, names="Estado", values="Cantidad", hole=0.4,
-                         color="Estado",
-                         color_discrete_map={"Al Día / Paz y Salvo": "#00D26A", "En Mora": "#E74C3C"})
-        fig_pie.update_layout(
-            paper_bgcolor="rgba(0,0,0,0)", 
-            plot_bgcolor="rgba(0,0,0,0)", 
-            font_color="#E6EDF3",
-            legend=dict(font=dict(color="#E6EDF3"))
-        )
-        st.plotly_chart(fig_pie, use_container_width=True)
-
-    with col_right:
-        st.subheader("Detalle de Créditos Registrados")
-        if not st.session_state['df_creditos'].empty:
-            cols_show = [c for c in st.session_state['df_creditos'].columns if not str(c).startswith('Unnamed')]
-            st.dataframe(st.session_state['df_creditos'][cols_show], use_container_width=True)
+    st.title("📊 Cartera vigente")
+    st.caption("Solo obligaciones vigentes. Los totales historicos se conservan en el Excel exportado.")
+    ec = st.session_state['df_estado_cartera'].copy()
+    if ec.empty:
+        st.info("No hay cartera registrada.")
+    else:
+        activos = ec[ec['estado'].astype(str).str.lower() != 'paz y salvo'].copy()
+        al_dia = int((activos['estado'] == 'Al día').sum())
+        en_mora = int((activos['estado'] == 'En mora').sum())
+        capital = activos['capital_pendiente'].fillna(0).sum()
+        intereses = activos['interes_pendiente'].fillna(0).sum()
+        vencida = activos['deuda_vencida'].fillna(0).sum()
+        total = capital + intereses
+        cols = st.columns(4)
+        cols[0].metric("Capital adeudado vigente", f"${capital:,.0f} COP")
+        cols[1].metric("Intereses pendientes", f"${intereses:,.0f} COP")
+        cols[2].metric("Deuda total vigente", f"${total:,.0f} COP")
+        cols[3].metric("Deuda vencida", f"${vencida:,.0f} COP")
+        cols2 = st.columns(3)
+        cols2[0].metric("Creditos vigentes", len(activos))
+        cols2[1].metric("Al dia", al_dia)
+        cols2[2].metric("En mora", en_mora)
+        st.subheader("Detalle de cartera vigente por cliente")
+        clientes = st.session_state['df_clientes'][['cliente_id', 'nombre']]
+        detalle = activos.merge(clientes, on='cliente_id', how='left')
+        columnas = ['nombre', 'capital_pendiente', 'interes_pendiente', 'deuda_total_pendiente', 'deuda_vencida', 'estado', 'dias_mora']
+        st.dataframe(detalle[columnas].rename(columns={'nombre':'Cliente', 'capital_pendiente':'Capital adeudado', 'interes_pendiente':'Intereses pendientes', 'deuda_total_pendiente':'Deuda total', 'deuda_vencida':'Deuda vencida', 'estado':'Estado', 'dias_mora':'Dias en mora'}), use_container_width=True, hide_index=True)
 
 # =========================================================
 # 2. FICHA POR CLIENTE
@@ -886,6 +889,10 @@ elif opcion_menu == "📝 Registrar Pago":
             st.write(f"• **Abono a Capital:** ${pago_capital:,.0f} COP")
 
             if st.button("💾 Registrar Pago y Generar Comprobante", type="primary"):
+                saldo_actual = float(creditos_cli.loc[creditos_cli['credito_id'] == credito_id_pago, 'saldo_capital'].iloc[0])
+                if pago_capital > saldo_actual + 0.01:
+                    st.error("El abono a capital supera el saldo pendiente. Revise la distribucion antes de registrar.")
+                    st.stop()
                 nueva_fila_pago = {
                     'pago_id': proximo_pago_id,
                     'credito_id': credito_id_pago,
